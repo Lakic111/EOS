@@ -1,13 +1,3 @@
-// Driver for the NCC accelerator (two instances: /dev/ncc0 and /dev/ncc1).
-//
-// Commands (write):
-//   echo "dims 90 90 25 15" > /dev/ncc0    image and template width/height
-//   echo "start" > /dev/ncc0               start processing
-// Status (read):
-//   cat /dev/ncc0                          prints "done=1 busy=0"
-// Data (mmap): the whole 128 KB S01 space
-//   image +0x00000, template +0x08000, result +0x10000, one pixel = one 32-bit word
-
 #include <linux/kernel.h>
 #include <linux/string.h>
 #include <linux/module.h>
@@ -22,11 +12,11 @@
 #include <linux/semaphore.h>
 #include <linux/mm.h>
 
-#include <linux/io.h>              // iowrite32, ioread32
-#include <linux/slab.h>            // kmalloc, kfree
-#include <linux/platform_device.h> // platform driver
-#include <linux/of.h>              // of_match_table
-#include <linux/ioport.h>          // request_mem_region
+#include <linux/io.h>
+#include <linux/slab.h>
+#include <linux/platform_device.h>
+#include <linux/of.h>
+#include <linux/ioport.h>
 
 MODULE_LICENSE("Dual BSD/GPL");
 MODULE_AUTHOR("y25-g10");
@@ -36,23 +26,21 @@ MODULE_DESCRIPTION("Driver for the NCC accelerator");
 #define NUM_NCC      2
 #define BUFF_SIZE    64
 
-// S00 registers
 #define REG_IMG_W    0x00
 #define REG_IMG_H    0x04
 #define REG_TMP_W    0x08
 #define REG_TMP_H    0x0C
-#define REG_CTRL     0x30   // write 1 = start
-#define REG_STATUS   0x34   // bit 0 = done, bit 1 = busy
+#define REG_CTRL     0x30
+#define REG_STATUS   0x34
 
-// S00 physical addresses that tell the two instances apart
 #define NCC0_S00     0x50000000
 #define NCC1_S00     0x51000000
 
 struct ncc_info {
-	unsigned long mem_start;    // S00, registers
+	unsigned long mem_start;
 	unsigned long mem_end;
 	void __iomem *base_addr;
-	unsigned long bram_start;   // S01, memories (only for mmap)
+	unsigned long bram_start;
 	unsigned long bram_end;
 };
 
@@ -83,7 +71,7 @@ static struct file_operations my_fops = {
 
 static struct of_device_id ncc_of_match[] = {
 	{ .compatible = "xlnx,ncc-accel-1.0", },
-	{ /* end of list */ },
+	{ },
 };
 MODULE_DEVICE_TABLE(of, ncc_of_match);
 
@@ -97,7 +85,6 @@ static struct platform_driver ncc_driver = {
 	.remove = ncc_remove,
 };
 
-// Instance number (0 or 1) from the S00 physical address, -1 if unknown.
 static int instance_number(unsigned long s00)
 {
 	if (s00 == NCC0_S00)
@@ -107,8 +94,6 @@ static int instance_number(unsigned long s00)
 	return -1;
 }
 
-//***************************************************************************
-// PROBE AND REMOVE -- called once for every instance in the device tree
 static int ncc_probe(struct platform_device *pdev)
 {
 	struct resource *r_mem, *r_bram;
@@ -116,8 +101,8 @@ static int ncc_probe(struct platform_device *pdev)
 	int n;
 	int rc = 0;
 
-	r_mem  = platform_get_resource(pdev, IORESOURCE_MEM, 0);   // S00
-	r_bram = platform_get_resource(pdev, IORESOURCE_MEM, 1);   // S01
+	r_mem  = platform_get_resource(pdev, IORESOURCE_MEM, 0);
+	r_bram = platform_get_resource(pdev, IORESOURCE_MEM, 1);
 	if (!r_mem || !r_bram) {
 		printk(KERN_ALERT "ncc_probe: missing reg resource\n");
 		return -ENODEV;
@@ -170,7 +155,6 @@ error1:
 	return rc;
 }
 
-// In kernel 6.12 (PetaLinux 2025.2) remove returns void, not int as in the exercises.
 static void ncc_remove(struct platform_device *pdev)
 {
 	struct resource *r_mem;
@@ -189,8 +173,6 @@ static void ncc_remove(struct platform_device *pdev)
 	printk(KERN_INFO "ncc_remove: ncc%d removed\n", n);
 }
 
-//***************************************************************************
-// FILE OPERATIONS
 static int ncc_open(struct inode *pinode, struct file *pfile)
 {
 	return 0;
@@ -201,8 +183,6 @@ static int ncc_close(struct inode *pinode, struct file *pfile)
 	return 0;
 }
 
-// Prints the core state. A second read of the same open file returns 0 (end),
-// the same as endRead in exercise 9, so "cat /dev/ncc0" works too.
 static ssize_t ncc_read(struct file *pfile, char __user *buffer, size_t length, loff_t *offset)
 {
 	int minor = MINOR(pfile->f_inode->i_rdev);
@@ -226,9 +206,6 @@ static ssize_t ncc_read(struct file *pfile, char __user *buffer, size_t length, 
 	return len;
 }
 
-// Commands "dims iw ih tw th" and "start". While the core is running both are
-// rejected (-EBUSY): the core would just ignore the start, and new dimensions
-// would change the job that is in progress.
 static ssize_t ncc_write(struct file *pfile, const char __user *buffer, size_t length, loff_t *offset)
 {
 	int minor = MINOR(pfile->f_inode->i_rdev);
@@ -252,7 +229,6 @@ static ssize_t ncc_write(struct file *pfile, const char __user *buffer, size_t l
 		ret = -EBUSY;
 	}
 	else if (sscanf(buff, "dims %d %d %d %d", &iw, &ih, &tw, &th) == 4) {
-		// limits supported by the core (ncc_core.vhd)
 		if (iw < 1 || iw > 90 || ih < 1 || ih > 90 ||
 		    tw < 1 || tw > 30 || th < 1 || th > 30 || tw > iw || th > ih) {
 			printk(KERN_WARNING "ncc%d: dimensions out of range\n", minor);
@@ -266,7 +242,7 @@ static ssize_t ncc_write(struct file *pfile, const char __user *buffer, size_t l
 		}
 	}
 	else if (strncmp(buff, "start", 5) == 0) {
-		iowrite32(1, ncc[minor]->base_addr + REG_CTRL);   // also clears done
+		iowrite32(1, ncc[minor]->base_addr + REG_CTRL);
 	}
 	else {
 		printk(KERN_WARNING "ncc%d: unknown command\n", minor);
@@ -277,9 +253,6 @@ static ssize_t ncc_write(struct file *pfile, const char __user *buffer, size_t l
 	return ret;
 }
 
-// Maps the accelerator memories (S01) into the address space of the application.
-// Unlike exercise 12 this is not a DMA buffer in RAM but device memory,
-// so remap_pfn_range is used, without cache (pgprot_noncached).
 static int ncc_mmap(struct file *pfile, struct vm_area_struct *vma)
 {
 	int minor = MINOR(pfile->f_inode->i_rdev);
@@ -297,8 +270,6 @@ static int ncc_mmap(struct file *pfile, struct vm_area_struct *vma)
 			       length, vma->vm_page_prot);
 }
 
-//***************************************************************************
-// INIT AND EXIT
 static int __init ncc_init(void)
 {
 	int ret = 0;
@@ -315,14 +286,12 @@ static int __init ncc_init(void)
 		return ret;
 	}
 
-	// In kernel 6.12 class_create takes only the name (no THIS_MODULE).
 	my_class = class_create("ncc_class");
 	if (IS_ERR(my_class)) {
 		printk(KERN_ERR "ncc_init: class_create failed\n");
 		goto fail_0;
 	}
 
-	// two nodes, /dev/ncc0 and /dev/ncc1 (several minor numbers, as in exercise 6)
 	if (IS_ERR(device_create(my_class, NULL, MKDEV(MAJOR(my_dev_id), 0), NULL, "ncc0")))
 		goto fail_1;
 	if (IS_ERR(device_create(my_class, NULL, MKDEV(MAJOR(my_dev_id), 1), NULL, "ncc1")))
