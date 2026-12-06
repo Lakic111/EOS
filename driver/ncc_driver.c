@@ -265,7 +265,7 @@ static int ncc_mmap(struct file *pfile, struct vm_area_struct *vma)
 		return -EINVAL;
 	}
 
-	vma->vm_page_prot = pgprot_noncached(vma->vm_page_prot);
+	vma->vm_page_prot = pgprot_noncached(vma->vm_page_prot); // iskljucje kes da upis piksela ne bi ostao u kesu
 	return remap_pfn_range(vma, vma->vm_start, ncc[minor]->bram_start >> PAGE_SHIFT,
 			       length, vma->vm_page_prot);
 }
@@ -280,7 +280,7 @@ static int __init ncc_init(void)
 		sema_init(&sem[i], 1);
 	}
 
-	ret = alloc_chrdev_region(&my_dev_id, 0, NUM_NCC, DRIVER_NAME);
+	ret = alloc_chrdev_region(&my_dev_id, 0, NUM_NCC, DRIVER_NAME);// alocira minor i major
 	if (ret) {
 		printk(KERN_ERR "ncc_init: alloc_chrdev_region failed\n");
 		return ret;
@@ -297,7 +297,7 @@ static int __init ncc_init(void)
 	if (IS_ERR(device_create(my_class, NULL, MKDEV(MAJOR(my_dev_id), 1), NULL, "ncc1")))
 		goto fail_2;
 
-	my_cdev = cdev_alloc();
+	my_cdev = cdev_alloc(); //Alocira cdev strukturu 
 	my_cdev->ops = &my_fops;
 	my_cdev->owner = THIS_MODULE;
 	ret = cdev_add(my_cdev, my_dev_id, NUM_NCC);
